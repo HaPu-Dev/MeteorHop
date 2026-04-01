@@ -1,0 +1,99 @@
+local PlaceID = game.PlaceId
+local foundAnything = ""
+local isTeleporting = false
+local retryCount = 0
+local maxRetries = 5
+
+-- Function to find and join a low player server
+local function findLowPlayerServer()
+    local url = 'https://games.roblox.com/v1/games/' .. PlaceID .. '/servers/Public?sortOrder=Asc&limit=100'
+    if foundAnything ~= "" then
+        url = url .. '&cursor=' .. foundAnything
+    end
+    
+    local success, response = pcall(function()
+        return game:HttpGet(url)
+    end)
+    
+    if not success then
+        return false, "Failed to fetch servers"
+    end
+    
+    local data = game:GetService('HttpService'):JSONDecode(response)
+    
+    if data.nextPageCursor and data.nextPageCursor ~= "null" then
+        foundAnything = data.nextPageCursor
+    end
+    
+    local bestServer = nil
+    local lowestPlayers = 100 -- Start high to find lowest
+    
+    for _, server in pairs(data.data) do
+        -- Check if server has space
+        if server.playing < server.maxPlayers then
+            -- Find server with lowest player count
+            if server.playing < lowestPlayers then
+                lowestPlayers = server.playing
+                bestServer = server
+            end
+        end
+    end
+    
+    return bestServer, lowestPlayers
+end
+
+-- Function to attempt teleport
+local function attemptTeleport()
+    if isTeleporting then return end
+    isTeleporting = true
+    retryCount = 0
+    
+    while retryCount < maxRetries do
+        local server, playerCount = findLowPlayerServer()
+        
+        if server then
+            print("Found server with " .. playerCount .. " players. Attempting to join...")
+            
+            -- Teleport
+            local success = pcall(function()
+                game:GetService("TeleportService"):TeleportToPlaceInstance(PlaceID, server.id, game.Players.LocalPlayer)
+            end)
+            
+            if success then
+                print("Teleporting...")
+                wait(5) -- Wait before checking if teleport failed
+                -- If we're still here, teleport might have failed
+            else
+                print("Teleport failed, retrying...")
+                retryCount = retryCount + 1
+                wait(2)
+            end
+        else
+            if foundAnything ~= "" then
+                print("No suitable servers found on this page, checking next page...")
+                wait(1)
+            else
+                print("No suitable servers found. Retrying in 5 seconds...")
+                retryCount = retryCount + 1
+                wait(5)
+            end
+        end
+    end
+    
+    print("Max retries reached. Restarting search process...")
+    foundAnything = "" -- Reset cursor
+    isTeleporting = false
+end
+
+-- Main execution
+print("Waiting 10 seconds before starting server search...")
+wait(15)
+
+-- Main loop
+while true do
+    if not isTeleporting then
+        print("Searching for low player server...")
+        attemptTeleport()
+    end
+    wait(1)
+end
